@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-display: var(--font-cormorant), var(--font-devanagari), Georgia, serif;
+  --font-sans: var(--font-jakarta), var(--font-devanagari), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+
+  --color-ivory-50: #FCF8F1;
+  --color-ivory-100: #F6EFE2;
+  --color-ivory-200: #E5D8C0;
+  --color-maroon-950: #3D0A18;
+  --color-maroon-900: #581124;
+  --color-maroon-700: #7A283D;
+  --color-gold-600: #A67C10;
+  --color-gold-500: #C59B27;
+  --color-gold-300: #E6CB7D;
+  --color-gold-100: #F8EED1;
+  --color-saffron-600: #D97706;
+  --color-emerald-700: #15803D;
+  --color-crimson-700: #B91C1C;
+}
+
+.tabular-inr {
+  font-variant-numeric: tabular-nums;
+}
+
+body {
+  background-color: #FCF8F1;
+  color: #3D0A18;
+}

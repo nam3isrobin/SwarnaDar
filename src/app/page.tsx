@@ -256,7 +256,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 15-City Comparison Grid */}
+      {/* 39-Hub Comparison Grid */}
       <CityRatesGrid />
     </div>
   );

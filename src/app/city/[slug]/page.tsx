@@ -125,14 +125,64 @@ export default async function CityBullionPage({
       {/* Gold Weight Matrix + Silver City Rate */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <section className="lg:col-span-2 bg-ivory-50 border border-gold-300/80 rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
             <h2 className="font-display text-xl sm:text-2xl font-bold text-maroon-950">
               {cityName} Gold Rate Matrix
             </h2>
             <span className="text-xs text-maroon-700">{t('hero.gstNote')}</span>
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Mobile Card Stack (< sm) */}
+          <div className="space-y-2.5 sm:hidden">
+            {matrixRows.map((row) => {
+              const g24 = row.unitKey
+                ? convertPerGramToUnit(gold.perGram24k999, row.unitKey)
+                : gold.perGram24k999 * row.grams;
+              const g22 = row.unitKey
+                ? convertPerGramToUnit(gold.perGram22k, row.unitKey)
+                : gold.perGram22k * row.grams;
+              const g18 = row.unitKey
+                ? convertPerGramToUnit(gold.perGram18k, row.unitKey)
+                : gold.perGram18k * row.grams;
+
+              return (
+                <div
+                  key={row.label}
+                  className="rounded-xl border border-ivory-200 bg-white p-3.5 space-y-2"
+                >
+                  <div className="text-sm font-semibold text-maroon-950">{row.label}</div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[10px] uppercase tracking-wider text-maroon-700/80 truncate">
+                        {t('cities.gold24kCol')}
+                      </div>
+                      <div className="text-xs font-mono font-semibold text-maroon-950 tabular-inr">
+                        {formatINR(g24, 0)}
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[10px] uppercase tracking-wider text-maroon-700/80 truncate">
+                        {t('cities.gold22kCol')}
+                      </div>
+                      <div className="text-xs font-mono font-semibold text-maroon-900 tabular-inr">
+                        {formatINR(g22, 0)}
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[10px] uppercase tracking-wider text-maroon-700/80 truncate">
+                        {t('cities.gold18kCol')}
+                      </div>
+                      <div className="text-xs font-mono text-maroon-700 tabular-inr">
+                        {formatINR(g18, 0)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-ivory-200 text-xs uppercase tracking-wider text-maroon-700">
@@ -236,7 +286,7 @@ export default async function CityBullionPage({
           </h2>
           <p className="text-xs sm:text-sm text-maroon-700">{t('calculator.subtitle')}</p>
         </div>
-        <BillCalculator defaultCitySlug={city.slug} />
+        <BillCalculator defaultCitySlug={city.slug} hideHeader />
       </section>
     </div>
   );

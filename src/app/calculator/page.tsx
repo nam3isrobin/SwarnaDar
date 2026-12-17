@@ -23,7 +23,7 @@ export default async function CalculatorPage() {
       </section>
 
       {/* Interactive Bill & Old-Gold Exchange Studio */}
-      <BillCalculator />
+      <BillCalculator hideHeader />
 
       {/* GST, BIS Hallmarking & Old-Gold Exchange Explainers */}
       <section className="grid grid-cols-1 md:grid-cols-3 gap-4">

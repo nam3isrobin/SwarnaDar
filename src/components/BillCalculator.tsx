@@ -11,7 +11,13 @@ import type { GoldPurity } from '@/lib/types';
 
 const PURITIES: GoldPurity[] = ['24K_999', '24K_995', '22K', '20K', '18K', '14K'];
 
-export function BillCalculator({ defaultCitySlug }: { defaultCitySlug?: string }) {
+export function BillCalculator({
+  defaultCitySlug,
+  hideHeader = false,
+}: {
+  defaultCitySlug?: string;
+  hideHeader?: boolean;
+}) {
   const t = useTranslations();
   const locale = useLocale();
   const { snapshot, citySlug: contextCitySlug } = useBullion();
@@ -123,19 +129,21 @@ export function BillCalculator({ defaultCitySlug }: { defaultCitySlug?: string }
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
       {/* Left: Inputs */}
       <div className="lg:col-span-7 bg-ivory-50 border border-gold-300/70 rounded-2xl p-5 sm:p-6 shadow-sm space-y-5">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="font-display text-2xl font-bold text-maroon-950">
-              {t('calculator.title')}
-            </h2>
-            <p className="text-xs sm:text-sm text-maroon-700/80 mt-0.5">
-              {t('calculator.subtitle')}
-            </p>
-          </div>
+        <div className={`flex items-start gap-3 ${hideHeader ? 'justify-end' : 'justify-between'}`}>
+          {!hideHeader && (
+            <div>
+              <h2 className="font-display text-2xl font-bold text-maroon-950">
+                {t('calculator.title')}
+              </h2>
+              <p className="text-xs sm:text-sm text-maroon-700/80 mt-0.5">
+                {t('calculator.subtitle')}
+              </p>
+            </div>
+          )}
           <button
             type="button"
             onClick={handleReset}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-ivory-200 text-xs font-semibold text-maroon-900 hover:bg-ivory-100"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-lg border border-ivory-200 text-xs font-semibold text-maroon-900 hover:bg-ivory-100 shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             {t('calculator.reset')}
@@ -151,7 +159,7 @@ export function BillCalculator({ defaultCitySlug }: { defaultCitySlug?: string }
             <select
               value={selectedCity}
               onChange={(e) => setSelectedCity(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm text-maroon-950 focus:outline-none focus:border-gold-500"
+              className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm text-maroon-950 focus:outline-none focus:border-gold-500"
             >
               {INDIAN_CITIES.map((c) => (
                 <option key={c.slug} value={c.slug}>
@@ -169,7 +177,7 @@ export function BillCalculator({ defaultCitySlug }: { defaultCitySlug?: string }
             <select
               value={purity}
               onChange={(e) => setPurity(e.target.value as GoldPurity)}
-              className="w-full px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm text-maroon-950 focus:outline-none focus:border-gold-500"
+              className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm text-maroon-950 focus:outline-none focus:border-gold-500"
             >
               {PURITIES.map((p) => (
                 <option key={p} value={p}>
@@ -190,7 +198,7 @@ export function BillCalculator({ defaultCitySlug }: { defaultCitySlug?: string }
               step="0.01"
               value={grossWeight}
               onChange={(e) => setGrossWeight(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm font-mono tabular-inr text-maroon-950 focus:outline-none focus:border-gold-500"
+              className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm font-mono tabular-inr text-maroon-950 focus:outline-none focus:border-gold-500"
             />
           </div>
 
@@ -205,7 +213,7 @@ export function BillCalculator({ defaultCitySlug }: { defaultCitySlug?: string }
               step="0.01"
               value={stoneWeight}
               onChange={(e) => setStoneWeight(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm font-mono tabular-inr text-maroon-950 focus:outline-none focus:border-gold-500"
+              className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm font-mono tabular-inr text-maroon-950 focus:outline-none focus:border-gold-500"
             />
           </div>
 
@@ -219,7 +227,7 @@ export function BillCalculator({ defaultCitySlug }: { defaultCitySlug?: string }
               onChange={(e) =>
                 setMakingType(e.target.value as 'percent' | 'per_gram' | 'flat')
               }
-              className="w-full px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm text-maroon-950 focus:outline-none focus:border-gold-500"
+              className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm text-maroon-950 focus:outline-none focus:border-gold-500"
             >
               <option value="percent">{t('calculator.makingPercent')}</option>
               <option value="per_gram">{t('calculator.makingPerGram')}</option>
@@ -238,7 +246,7 @@ export function BillCalculator({ defaultCitySlug }: { defaultCitySlug?: string }
               step="0.1"
               value={makingValue}
               onChange={(e) => setMakingValue(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm font-mono tabular-inr text-maroon-950 focus:outline-none focus:border-gold-500"
+              className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm font-mono tabular-inr text-maroon-950 focus:outline-none focus:border-gold-500"
             />
           </div>
 
@@ -253,7 +261,7 @@ export function BillCalculator({ defaultCitySlug }: { defaultCitySlug?: string }
               step="0.1"
               value={wastagePct}
               onChange={(e) => setWastagePct(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm font-mono tabular-inr text-maroon-950 focus:outline-none focus:border-gold-500"
+              className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm font-mono tabular-inr text-maroon-950 focus:outline-none focus:border-gold-500"
             />
           </div>
 
@@ -268,19 +276,19 @@ export function BillCalculator({ defaultCitySlug }: { defaultCitySlug?: string }
               step="1"
               value={hallmarkFee}
               onChange={(e) => setHallmarkFee(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm font-mono tabular-inr text-maroon-950 focus:outline-none focus:border-gold-500"
+              className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm font-mono tabular-inr text-maroon-950 focus:outline-none focus:border-gold-500"
             />
           </div>
         </div>
 
         {/* Old-Gold Exchange Section */}
         <div className="pt-4 border-t border-ivory-200">
-          <label className="inline-flex items-center gap-2.5 cursor-pointer">
+          <label className="inline-flex items-center gap-3 min-h-[44px] py-1.5 pr-2 cursor-pointer select-none">
             <input
               type="checkbox"
               checked={enableOldGold}
               onChange={(e) => setEnableOldGold(e.target.checked)}
-              className="w-4 h-4 accent-maroon-900 rounded"
+              className="w-5 h-5 accent-maroon-900 rounded shrink-0"
             />
             <span className="text-sm font-semibold text-maroon-950">
               {t('calculator.enableOldGold')}
@@ -299,7 +307,7 @@ export function BillCalculator({ defaultCitySlug }: { defaultCitySlug?: string }
                   step="0.01"
                   value={oldGoldWeight}
                   onChange={(e) => setOldGoldWeight(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-ivory-200 bg-white text-sm font-mono tabular-inr"
+                  className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm font-mono tabular-inr"
                 />
               </div>
               <div>
@@ -309,7 +317,7 @@ export function BillCalculator({ defaultCitySlug }: { defaultCitySlug?: string }
                 <select
                   value={oldGoldPurity}
                   onChange={(e) => setOldGoldPurity(e.target.value as GoldPurity)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-ivory-200 bg-white text-sm"
+                  className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm"
                 >
                   {PURITIES.map((p) => (
                     <option key={p} value={p}>
@@ -329,7 +337,7 @@ export function BillCalculator({ defaultCitySlug }: { defaultCitySlug?: string }
                   step="0.5"
                   value={oldGoldLossPct}
                   onChange={(e) => setOldGoldLossPct(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-ivory-200 bg-white text-sm font-mono tabular-inr"
+                  className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm font-mono tabular-inr"
                 />
               </div>
             </div>
@@ -425,7 +433,7 @@ export function BillCalculator({ defaultCitySlug }: { defaultCitySlug?: string }
           <button
             type="button"
             onClick={handleCopyWhatsapp}
-            className="w-full py-2.5 px-4 rounded-xl bg-gold-500 hover:bg-gold-300 text-maroon-950 font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-gold-500 hover:bg-gold-300 text-maroon-950 font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
             {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
             <span>{copied ? t('calculator.copied') : t('calculator.copyWhatsapp')}</span>

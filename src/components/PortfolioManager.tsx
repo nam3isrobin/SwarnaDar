@@ -10,7 +10,7 @@ import type { GoldPurity, MetalType, PortfolioHolding, SilverPurity } from '@/li
 
 const STORAGE_KEY = 'swarnadar_portfolio_v1';
 
-export function PortfolioManager() {
+export function PortfolioManager({ hideHeader = false }: { hideHeader?: boolean } = {}) {
   const t = useTranslations('portfolio');
   const tPurities = useTranslations('purities');
   const { snapshot } = useBullion();
@@ -115,17 +115,19 @@ export function PortfolioManager() {
 
   return (
     <section className="bg-ivory-50 border border-gold-300/70 rounded-2xl p-5 sm:p-6 shadow-sm space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h2 className="font-display text-2xl font-bold text-maroon-950">{t('title')}</h2>
-          <p className="text-xs sm:text-sm text-maroon-700/80 mt-0.5">{t('subtitle')}</p>
-        </div>
+      <div className={`flex flex-wrap items-start gap-4 ${hideHeader ? 'justify-end' : 'justify-between'}`}>
+        {!hideHeader && (
+          <div>
+            <h2 className="font-display text-2xl font-bold text-maroon-950">{t('title')}</h2>
+            <p className="text-xs sm:text-sm text-maroon-700/80 mt-0.5">{t('subtitle')}</p>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={handleExport}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gold-300 bg-ivory-100 text-xs font-semibold text-maroon-950 hover:bg-gold-100"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-lg border border-gold-300 bg-ivory-100 text-xs font-semibold text-maroon-950 hover:bg-gold-100"
           >
             <Download className="w-3.5 h-3.5" />
             {t('exportJson')}
@@ -133,7 +135,7 @@ export function PortfolioManager() {
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gold-300 bg-ivory-100 text-xs font-semibold text-maroon-950 hover:bg-gold-100"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-lg border border-gold-300 bg-ivory-100 text-xs font-semibold text-maroon-950 hover:bg-gold-100"
           >
             <Upload className="w-3.5 h-3.5" />
             {t('importJson')}
@@ -149,7 +151,7 @@ export function PortfolioManager() {
             <button
               type="button"
               onClick={() => setHoldings([])}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-crimson-700/30 text-xs font-semibold text-crimson-700 hover:bg-crimson-700/10"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-lg border border-crimson-700/30 text-xs font-semibold text-crimson-700 hover:bg-crimson-700/10"
             >
               {t('clearAll')}
             </button>
@@ -205,7 +207,7 @@ export function PortfolioManager() {
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="Tanishq 22K Bangle"
-            className="w-full px-3 py-1.5 rounded-lg border border-ivory-200 bg-white text-sm"
+            className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm"
           />
         </div>
 
@@ -216,7 +218,7 @@ export function PortfolioManager() {
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value as PortfolioHolding['category'])}
-            className="w-full px-2.5 py-1.5 rounded-lg border border-ivory-200 bg-white text-sm"
+            className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm"
           >
             <option value="coin_bar">{t('categories.coin_bar')}</option>
             <option value="jewellery">{t('categories.jewellery')}</option>
@@ -236,7 +238,7 @@ export function PortfolioManager() {
               setPurity(val);
               setMetal(val === '999' || val === '925' ? 'XAG' : 'XAU');
             }}
-            className="w-full px-2.5 py-1.5 rounded-lg border border-ivory-200 bg-white text-sm"
+            className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm"
           >
             <option value="24K_999">{tPurities('24K_999')}</option>
             <option value="22K">{tPurities('22K')}</option>
@@ -256,7 +258,7 @@ export function PortfolioManager() {
             step="0.01"
             value={weightGrams}
             onChange={(e) => setWeightGrams(e.target.value)}
-            className="w-full px-2.5 py-1.5 rounded-lg border border-ivory-200 bg-white text-sm font-mono tabular-inr"
+            className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm font-mono tabular-inr"
           />
         </div>
 
@@ -270,12 +272,12 @@ export function PortfolioManager() {
             step="1"
             value={buyPriceTotalInr}
             onChange={(e) => setBuyPriceTotalInr(e.target.value)}
-            className="w-full px-2.5 py-1.5 rounded-lg border border-ivory-200 bg-white text-sm font-mono tabular-inr"
+            className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-ivory-200 bg-white text-sm font-mono tabular-inr"
           />
         </div>
 
         <div className="sm:col-span-2 lg:col-span-6 flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <label className="text-xs font-semibold text-maroon-900">
               {t('form.buyDate')}:
             </label>
@@ -283,13 +285,13 @@ export function PortfolioManager() {
               type="date"
               value={buyDate}
               onChange={(e) => setBuyDate(e.target.value)}
-              className="px-2.5 py-1 rounded-lg border border-ivory-200 bg-white text-xs font-mono"
+              className="min-h-[42px] px-3 py-2 rounded-lg border border-ivory-200 bg-white text-xs sm:text-sm font-mono"
             />
           </div>
 
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-maroon-900 hover:bg-maroon-700 text-gold-100 text-xs font-semibold transition-colors"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-maroon-900 hover:bg-maroon-700 text-gold-100 text-xs font-semibold transition-colors"
           >
             <Plus className="w-4 h-4" />
             {t('form.save')}

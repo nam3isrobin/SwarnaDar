@@ -9,7 +9,7 @@
     "dashboard": "Live Rates",
     "calculator": "Bill Calculator",
     "portfolio": "Locker & Alerts",
-    "cities": "15 Cities",
+    "cities": "39 Hubs & UTs",
     "dutyBadge": "15% Import Duty (10% BCD + 5% AIDC)"
   },
   "ticker": {
@@ -27,7 +27,7 @@
     "unitLabel": "Weight Unit",
     "languageLabel": "Language",
     "searchCity": "Search city...",
-    "allCities": "All 15 Indian Hubs",
+    "allCities": "All 39 Indian Hubs",
     "switchToHi": "हिं",
     "switchToEn": "EN"
   },
@@ -103,7 +103,7 @@
   },
   "cities": {
     "title": "City-Wise Gold & Silver Rates",
-    "subtitle": "Compare 24K, 22K, 18K gold and 999 silver across 15 major Indian bullion hubs",
+    "subtitle": "Compare 24K, 22K, 18K gold and 999 silver across 39 Indian hubs (all states & UTs)",
     "searchPlaceholder": "Filter by city or state...",
     "cityCol": "City",
     "gold24kCol": "24K Gold",

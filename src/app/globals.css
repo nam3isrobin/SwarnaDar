@@ -24,6 +24,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Hide scrollbars cleanly across browsers for horizontal ticker strips */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 body {
   background-color: #FCF8F1;
   color: #3D0A18;

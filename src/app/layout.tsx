@@ -8,11 +8,11 @@ import {
 } from 'next/font/google';
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages, getTranslations } from 'next-intl/server';
-import { Calculator, Coins, Landmark, ShieldCheck } from 'lucide-react';
 import { BullionProvider } from '@/components/BullionContext';
 import { LiveTickerRibbon } from '@/components/LiveTickerRibbon';
 import { HeaderControls } from '@/components/HeaderControls';
 import { AlertPoller } from '@/components/AlertPoller';
+import { Navbar } from '@/components/Navbar';
 import './globals.css';
 
 const cormorant = Cormorant_Garamond({
@@ -42,7 +42,7 @@ const jetbrains = JetBrains_Mono({
 export const metadata: Metadata = {
   title: 'SwarnaDar (स्वर्णदर) — Indian Gold & Silver Price Tracker',
   description:
-    'Live 24K, 22K & 18K gold and silver bullion rates across 15 Indian cities with jewellery bill & old-gold exchange calculator.',
+    'Live 24K, 22K & 18K gold and silver bullion rates across 39 Indian cities (all 28 states & 8 UTs) with jewellery bill & old-gold exchange calculator.',
 };
 
 export default async function RootLayout({
@@ -63,56 +63,19 @@ export default async function RootLayout({
         <NextIntlClientProvider messages={messages}>
           <BullionProvider>
             {/* Heritage Maroon & Antique Gold Top Navbar */}
-            <header className="bg-maroon-900 text-ivory-50 border-b border-gold-500/40">
-              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-                <Link href="/" className="flex items-center gap-3 group">
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-gold-300 via-gold-500 to-gold-600 text-maroon-950 flex items-center justify-center shadow-md font-display font-bold text-lg">
-                    स्व
-                  </div>
-                  <div>
-                    <div className="flex items-baseline gap-2">
-                      <span className="font-display text-xl sm:text-2xl font-bold tracking-tight text-gold-100 group-hover:text-gold-300 transition-colors">
-                        {t('app.name')}
-                      </span>
-                      <span className="text-xs text-gold-300/80 hidden sm:inline">
-                        {t('app.nativeName')}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-ivory-200/80 hidden md:block">
-                      {t('app.tagline')}
-                    </p>
-                  </div>
-                </Link>
-
-                <nav className="flex items-center gap-1 sm:gap-2">
-                  <Link
-                    href="/"
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-ivory-100 hover:bg-maroon-700/70 hover:text-gold-100 transition-colors"
-                  >
-                    <Coins className="w-4 h-4 text-gold-300" />
-                    <span>{t('nav.dashboard')}</span>
-                  </Link>
-                  <Link
-                    href="/calculator"
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-ivory-100 hover:bg-maroon-700/70 hover:text-gold-100 transition-colors"
-                  >
-                    <Calculator className="w-4 h-4 text-gold-300" />
-                    <span>{t('nav.calculator')}</span>
-                  </Link>
-                  <Link
-                    href="/portfolio"
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-ivory-100 hover:bg-maroon-700/70 hover:text-gold-100 transition-colors"
-                  >
-                    <Landmark className="w-4 h-4 text-gold-300" />
-                    <span>{t('nav.portfolio')}</span>
-                  </Link>
-                  <span className="hidden lg:inline-flex items-center gap-1 ml-2 px-2.5 py-1 rounded-full bg-maroon-950/70 border border-gold-500/30 text-[11px] text-gold-300">
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    {t('nav.dutyBadge')}
-                  </span>
-                </nav>
-              </div>
-            </header>
+            <Navbar
+              labels={{
+                appName: t('app.name'),
+                appNativeName: t('app.nativeName'),
+                appTagline: t('app.tagline'),
+                dashboard: t('nav.dashboard'),
+                calculator: t('nav.calculator'),
+                portfolio: t('nav.portfolio'),
+                dutyBadge: t('nav.dutyBadge'),
+                openMenu: locale === 'hi' ? 'नेविगेशन मेनू खोलें' : 'Open navigation menu',
+                closeMenu: locale === 'hi' ? 'नेविगेशन मेनू बंद करें' : 'Close navigation menu',
+              }}
+            />
 
             <LiveTickerRibbon />
             <HeaderControls />
@@ -129,13 +92,13 @@ export default async function RootLayout({
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-maroon-700/40 text-xs text-gold-300/80">
                   <span>{t('footer.madeForIndia')}</span>
                   <div className="flex items-center gap-4">
-                    <Link href="/" className="hover:text-gold-100">
+                    <Link href="/" className="py-2 inline-block hover:text-gold-100">
                       {t('nav.dashboard')}
                     </Link>
-                    <Link href="/calculator" className="hover:text-gold-100">
+                    <Link href="/calculator" className="py-2 inline-block hover:text-gold-100">
                       {t('nav.calculator')}
                     </Link>
-                    <Link href="/portfolio" className="hover:text-gold-100">
+                    <Link href="/portfolio" className="py-2 inline-block hover:text-gold-100">
                       {t('nav.portfolio')}
                     </Link>
                   </div>

@@ -11,6 +11,7 @@ import {
   type SeriesMarker,
   type Time,
 } from 'lightweight-charts';
+import { useBullion } from '@/components/BullionContext';
 import { formatINR } from '@/lib/pricing/units';
 import type {
   HistoricalPoint,
@@ -26,6 +27,7 @@ export interface BullionChartProps {
 }
 
 const RANGES: HistoricalRange[] = ['1W', '1M', '3M', '1Y', '5Y'];
+const HISTORY_TIMEOUT_MS = 12_000;
 
 interface TooltipState {
   time: string;
@@ -36,36 +38,97 @@ interface TooltipState {
   event?: MarketEventMarker;
 }
 
-export function BullionChart({ initialMetal = 'XAU' }: BullionChartProps) {
+export function BullionChart({ initialMetal = 'XAU', citySlug }: BullionChartProps) {
   const t = useTranslations('chart');
   const locale = useLocale();
+  const { citySlug: contextCitySlug } = useBullion();
+  const activeCitySlug = citySlug ?? contextCitySlug;
+
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
 
   const [metal, setMetal] = useState<MetalType>(initialMetal);
   const [range, setRange] = useState<HistoricalRange>('1Y');
-  const [data, setData] = useState<HistoryResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [retryCount, setRetryCount] = useState<number>(0);
+  const requestKey = `${metal}:${range}:${activeCitySlug}:${retryCount}`;
+  const [fetchState, setFetchState] = useState<{
+    key: string;
+    data: HistoryResponse | null;
+    error: string | null;
+  }>({
+    key: '',
+    data: null,
+    error: null,
+  });
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
+
+  const loading = fetchState.key !== requestKey;
+  const data = fetchState.key === requestKey ? fetchState.data : null;
+  const error = fetchState.key === requestKey ? fetchState.error : null;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mediaQuery = window.matchMedia('(max-width: 639px)');
+    const updateMobile = () => setIsMobile(mediaQuery.matches);
+    mediaQuery.addEventListener('change', updateMobile);
+    return () => mediaQuery.removeEventListener('change', updateMobile);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    fetch(`/api/history?metal=${metal}&range=${range}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json: HistoryResponse | null) => {
+    let timedOut = false;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, HISTORY_TIMEOUT_MS);
+
+    fetch(
+      `/api/history?metal=${metal}&range=${range}&city=${encodeURIComponent(activeCitySlug)}`,
+      {
+        cache: 'no-store',
+        signal: controller.signal,
+      }
+    )
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        return (await res.json()) as HistoryResponse;
+      })
+      .then((json) => {
         if (!cancelled) {
-          setData(json);
-          setLoading(false);
+          setFetchState({ key: requestKey, data: json, error: null });
         }
       })
       .catch(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setFetchState({
+            key: requestKey,
+            data: null,
+            error: timedOut
+              ? locale === 'hi'
+                ? 'चार्ट डेटा लोड होने में समय समाप्त हो गया।'
+                : 'Chart request timed out. Please retry.'
+              : locale === 'hi'
+                ? 'ऐतिहासिक चार्ट डेटा लोड नहीं हो सका।'
+                : 'Unable to load historical chart data.',
+          });
+        }
+      })
+      .finally(() => {
+        clearTimeout(timeoutId);
       });
+
     return () => {
       cancelled = true;
+      clearTimeout(timeoutId);
+      controller.abort();
     };
-  }, [metal, range]);
+  }, [metal, range, activeCitySlug, requestKey, locale]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -86,6 +149,7 @@ export function BullionChart({ initialMetal = 'XAU' }: BullionChartProps) {
         borderColor: '#E5D8C0',
       },
       timeScale: {
+        rightOffset: 2,
         borderColor: '#E5D8C0',
         timeVisible: false,
       },
@@ -133,12 +197,14 @@ export function BullionChart({ initialMetal = 'XAU' }: BullionChartProps) {
         sortedPoints.find((p) => p.time >= ev.eventDate) ?? sortedPoints[sortedPoints.length - 1];
       if (!matched) continue;
       eventByPointTime.set(matched.time, ev);
+      // Omit verbose canvas marker text on mobile (<640px) to avoid right-edge clipping;
+      // full event details remain visible in the crosshair readout bar.
       markers.push({
         time: matched.time as Time,
         position: 'aboveBar',
         color: ev.category === 'policy' ? '#581124' : '#D97706',
         shape: ev.category === 'policy' ? 'square' : 'circle',
-        text: locale === 'hi' ? ev.titleHi : ev.titleEn,
+        ...(isMobile ? {} : { text: locale === 'hi' ? ev.titleHi : ev.titleEn }),
       });
     }
 
@@ -189,7 +255,7 @@ export function BullionChart({ initialMetal = 'XAU' }: BullionChartProps) {
       chart.remove();
       chartRef.current = null;
     };
-  }, [data, metal, locale]);
+  }, [data, metal, locale, isMobile]);
 
   return (
     <section className="bg-ivory-50 border border-gold-300/70 rounded-2xl p-5 sm:p-6 shadow-sm">
@@ -205,7 +271,7 @@ export function BullionChart({ initialMetal = 'XAU' }: BullionChartProps) {
             <button
               type="button"
               onClick={() => setMetal('XAU')}
-              className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
+              className={`min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
                 metal === 'XAU'
                   ? 'bg-maroon-900 text-gold-100'
                   : 'text-maroon-900 hover:bg-ivory-200/50'
@@ -216,7 +282,7 @@ export function BullionChart({ initialMetal = 'XAU' }: BullionChartProps) {
             <button
               type="button"
               onClick={() => setMetal('XAG')}
-              className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
+              className={`min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
                 metal === 'XAG'
                   ? 'bg-maroon-900 text-gold-100'
                   : 'text-maroon-900 hover:bg-ivory-200/50'
@@ -233,7 +299,7 @@ export function BullionChart({ initialMetal = 'XAU' }: BullionChartProps) {
                 key={r}
                 type="button"
                 onClick={() => setRange(r)}
-                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                className={`min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
                   range === r
                     ? 'bg-gold-500 text-maroon-950'
                     : 'text-maroon-900 hover:bg-ivory-200/50'
@@ -289,7 +355,19 @@ export function BullionChart({ initialMetal = 'XAU' }: BullionChartProps) {
             {t('loading')}
           </div>
         )}
-        {!loading && (!data || data.points.length === 0) && (
+        {!loading && error && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 text-center bg-ivory-50/95 z-10">
+            <p className="text-sm font-medium text-crimson-700">{error}</p>
+            <button
+              type="button"
+              onClick={() => setRetryCount((c) => c + 1)}
+              className="min-h-[40px] px-4 py-2 rounded-lg bg-maroon-900 hover:bg-maroon-700 text-gold-100 text-xs font-semibold transition-colors"
+            >
+              {locale === 'hi' ? 'पुनः प्रयास करें' : 'Retry'}
+            </button>
+          </div>
+        )}
+        {!loading && !error && (!data || data.points.length === 0) && (
           <div className="absolute inset-0 flex items-center justify-center text-sm text-maroon-700">
             {t('empty')}
           </div>

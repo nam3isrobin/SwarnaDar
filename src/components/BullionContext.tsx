@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { getCityBySlug } from '@/lib/pricing/constants';
 import type { BullionRatesSnapshot, WeightUnit } from '@/lib/types';
 
@@ -11,6 +11,7 @@ interface BullionContextValue {
   setUnit: (unit: WeightUnit) => void;
   snapshot: BullionRatesSnapshot | null;
   loading: boolean;
+  error: string | null;
   refreshRates: (slug?: string) => Promise<void>;
   clientToken: string;
 }
@@ -19,6 +20,7 @@ const BullionContext = createContext<BullionContextValue | null>(null);
 
 const PREFS_KEY = 'swarnadar_prefs_v1';
 const TOKEN_KEY = 'swarnadar_client_token_v1';
+const RATES_TIMEOUT_MS = 12_000;
 
 function getOrCreateClientToken(): string {
   if (typeof window === 'undefined') return 'ssr';
@@ -38,7 +40,10 @@ export function BullionProvider({ children }: { children: React.ReactNode }) {
   const [unit, setUnitState] = useState<WeightUnit>('10g');
   const [snapshot, setSnapshot] = useState<BullionRatesSnapshot | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
   const [clientToken, setClientToken] = useState<string>('');
+  const requestIdRef = useRef<number>(0);
+  const activeControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     setClientToken(getOrCreateClientToken());
@@ -72,19 +77,47 @@ export function BullionProvider({ children }: { children: React.ReactNode }) {
   const refreshRates = useCallback(
     async (slugOverride?: string) => {
       const targetSlug = slugOverride ?? citySlug;
+      const requestId = ++requestIdRef.current;
+
+      // Cancel any superseded in-flight request so stale responses never win.
+      activeControllerRef.current?.abort();
+      const controller = new AbortController();
+      activeControllerRef.current = controller;
+
+      let timedOut = false;
+      const timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, RATES_TIMEOUT_MS);
+
       setLoading(true);
+      setError(null);
+
       try {
         const res = await fetch(`/api/rates?city=${encodeURIComponent(targetSlug)}`, {
           cache: 'no-store',
+          signal: controller.signal,
         });
-        if (res.ok) {
-          const data = (await res.json()) as BullionRatesSnapshot;
+        if (!res.ok) {
+          throw new Error(`Failed to fetch rates (HTTP ${res.status})`);
+        }
+        const data = (await res.json()) as BullionRatesSnapshot;
+        if (requestId === requestIdRef.current) {
           setSnapshot(data);
         }
-      } catch {
-        // fail gracefully
+      } catch (err) {
+        if (requestId !== requestIdRef.current) return;
+        const message = timedOut
+          ? 'Live rates request timed out'
+          : err instanceof Error
+            ? err.message
+            : 'Failed to load live rates';
+        setError(message);
       } finally {
-        setLoading(false);
+        clearTimeout(timeoutId);
+        if (requestId === requestIdRef.current) {
+          setLoading(false);
+        }
       }
     },
     [citySlug]
@@ -120,6 +153,7 @@ export function BullionProvider({ children }: { children: React.ReactNode }) {
         setUnit,
         snapshot,
         loading,
+        error,
         refreshRates,
         clientToken,
       }}

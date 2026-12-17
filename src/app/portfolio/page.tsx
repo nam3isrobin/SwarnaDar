@@ -26,7 +26,7 @@ export default async function PortfolioPage() {
       </section>
 
       {/* Personal Gold Locker */}
-      <PortfolioManager />
+      <PortfolioManager hideHeader />
 
       {/* Target Price Alerts */}
       <AlertManager />

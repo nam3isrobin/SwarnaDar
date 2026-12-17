@@ -26,7 +26,7 @@ export function LiveTickerRibbon() {
   const isCached = snapshot.sourceMode === 'cached_fallback';
 
   return (
-    <div className="bg-maroon-950 text-ivory-50 text-xs py-1.5 border-b border-gold-500/30 overflow-x-auto">
+    <div className="bg-maroon-950 text-ivory-50 text-xs py-1.5 border-b border-gold-500/30 overflow-x-auto no-scrollbar">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-6 whitespace-nowrap">
         <div className="flex items-center gap-5">
           <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-gold-500/15 border border-gold-500/40 text-gold-300 font-semibold tracking-wide">

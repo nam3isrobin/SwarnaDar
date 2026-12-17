@@ -11,8 +11,9 @@ interface BullionContextValue {
   setUnit: (unit: WeightUnit) => void;
   snapshot: BullionRatesSnapshot | null;
   loading: boolean;
+  refreshing: boolean;
   error: string | null;
-  refreshRates: (slug?: string) => Promise<void>;
+  refreshRates: (slug?: string, forceRefresh?: boolean) => Promise<void>;
   clientToken: string;
 }
 
@@ -21,6 +22,7 @@ const BullionContext = createContext<BullionContextValue | null>(null);
 const PREFS_KEY = 'swarnadar_prefs_v1';
 const TOKEN_KEY = 'swarnadar_client_token_v1';
 const RATES_TIMEOUT_MS = 12_000;
+const AUTO_REFRESH_INTERVAL_MS = 60_000;
 
 function getOrCreateClientToken(): string {
   if (typeof window === 'undefined') return 'ssr';
@@ -40,10 +42,12 @@ export function BullionProvider({ children }: { children: React.ReactNode }) {
   const [unit, setUnitState] = useState<WeightUnit>('10g');
   const [snapshot, setSnapshot] = useState<BullionRatesSnapshot | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [clientToken, setClientToken] = useState<string>('');
   const requestIdRef = useRef<number>(0);
   const activeControllerRef = useRef<AbortController | null>(null);
+  const snapshotRef = useRef<BullionRatesSnapshot | null>(null);
 
   useEffect(() => {
     setClientToken(getOrCreateClientToken());
@@ -75,7 +79,7 @@ export function BullionProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshRates = useCallback(
-    async (slugOverride?: string) => {
+    async (slugOverride?: string, forceRefresh?: boolean) => {
       const targetSlug = slugOverride ?? citySlug;
       const requestId = ++requestIdRef.current;
 
@@ -90,11 +94,18 @@ export function BullionProvider({ children }: { children: React.ReactNode }) {
         controller.abort();
       }, RATES_TIMEOUT_MS);
 
-      setLoading(true);
+      if (snapshotRef.current !== null) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
       setError(null);
 
       try {
-        const res = await fetch(`/api/rates?city=${encodeURIComponent(targetSlug)}`, {
+        const url = `/api/rates?city=${encodeURIComponent(targetSlug)}${
+          forceRefresh ? '&refresh=true' : ''
+        }`;
+        const res = await fetch(url, {
           cache: 'no-store',
           signal: controller.signal,
         });
@@ -103,6 +114,7 @@ export function BullionProvider({ children }: { children: React.ReactNode }) {
         }
         const data = (await res.json()) as BullionRatesSnapshot;
         if (requestId === requestIdRef.current) {
+          snapshotRef.current = data;
           setSnapshot(data);
         }
       } catch (err) {
@@ -117,6 +129,7 @@ export function BullionProvider({ children }: { children: React.ReactNode }) {
         clearTimeout(timeoutId);
         if (requestId === requestIdRef.current) {
           setLoading(false);
+          setRefreshing(false);
         }
       }
     },
@@ -125,6 +138,33 @@ export function BullionProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     void refreshRates(citySlug);
+  }, [citySlug, refreshRates]);
+
+  // Poll every 60s when the tab is visible; refresh on return if >= 60s has elapsed.
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        return;
+      }
+      void refreshRates(citySlug);
+    }, AUTO_REFRESH_INTERVAL_MS);
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) return;
+      const currentSnapshot = snapshotRef.current;
+      if (
+        !currentSnapshot ||
+        Date.now() - currentSnapshot.fetchedAt >= AUTO_REFRESH_INTERVAL_MS
+      ) {
+        void refreshRates(citySlug);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [citySlug, refreshRates]);
 
   const setCitySlug = useCallback(
@@ -153,6 +193,7 @@ export function BullionProvider({ children }: { children: React.ReactNode }) {
         setUnit,
         snapshot,
         loading,
+        refreshing,
         error,
         refreshRates,
         clientToken,

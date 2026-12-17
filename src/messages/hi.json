@@ -64,7 +64,9 @@
     "perUnit": "प्रति",
     "openCalculator": "आभूषण बिल अनुमान",
     "setPriceAlert": "मूल्य अलर्ट सेट करें",
-    "gstNote": "3% GST और मेकिंग चार्ज अतिरिक्त"
+    "gstNote": "3% GST और मेकिंग चार्ज अतिरिक्त",
+    "refresh": "रिफ्रेश",
+    "autoRefresh": "हर 60s"
   },
   "chart": {
     "title": "ऐतिहासिक बुलियन रुझान",

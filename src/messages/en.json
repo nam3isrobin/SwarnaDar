@@ -64,7 +64,9 @@
     "perUnit": "per",
     "openCalculator": "Estimate Jewellery Bill",
     "setPriceAlert": "Set Target Alert",
-    "gstNote": "Excludes 3% GST & making charges"
+    "gstNote": "Excludes 3% GST & making charges",
+    "refresh": "Refresh",
+    "autoRefresh": "Auto 60s"
   },
   "chart": {
     "title": "Historical Bullion Trend",

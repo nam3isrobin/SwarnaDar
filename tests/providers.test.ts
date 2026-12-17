@@ -4,6 +4,7 @@ import { ensureDbReady, resetDbSingletonForTests } from '@/db';
 import { historicalRates, rateSnapshots } from '@/db/schema';
 import { seedDatabaseIfEmpty } from '@/db/seed';
 import {
+  BULLION_CACHE_TTL_MS,
   fetchZeroKeyLiveSpot,
   getBullionRates,
 } from '@/lib/providers/bullion';
@@ -67,9 +68,10 @@ describe('Bullion & history providers', () => {
     const mumbai = await getBullionRates('mumbai', { forceRefresh: true, fetchImpl: mockFetch });
     expect(mumbai.city.slug).toBe('mumbai');
     expect(mumbai.sourceMode).toBe('derived_spot');
+    expect(mumbai.provider).toBe('gold-api.com+frankfurter.dev');
     expect(mumbai.allCities).toHaveLength(39);
     const callCountAfterFirst = fetchSpy.mock.calls.length;
-    expect(callCountAfterFirst).toBe(3);
+    expect(callCountAfterFirst).toBe(5);
 
     // Second call for Chennai should hit SQLite cache and make 0 additional fetch calls
     const chennai = await getBullionRates('chennai', { fetchImpl: mockFetch });
@@ -388,5 +390,88 @@ describe('Bullion & history providers', () => {
       .from(historicalRates)
       .where(eq(historicalRates.metal, 'XAU'));
     expect(allRows.some((r) => r.date === oldestWeeklyIso)).toBe(true);
+  });
+
+  it('uses 60s bullion cache TTL and intraday Yahoo INR=X FX with query2 and frankfurter fallback', async () => {
+    expect(BULLION_CACHE_TTL_MS).toBe(60_000);
+
+    // 1. Primary query1 Yahoo INR=X meta.regularMarketPrice succeeds
+    const yahooPrimaryFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('api.gold-api.com/price/XAU')) {
+        return new Response(JSON.stringify({ price: 4050, chp: 0.4 }), { status: 200 });
+      }
+      if (url.includes('api.gold-api.com/price/XAG')) {
+        return new Response(JSON.stringify({ price: 49, chp: 0.6 }), { status: 200 });
+      }
+      if (url.includes('query1.finance.yahoo.com/v8/finance/chart/INR%3DX')) {
+        return new Response(
+          JSON.stringify({
+            chart: { result: [{ meta: { regularMarketPrice: 86.42 } }] },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('not found', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const primarySpot = await fetchZeroKeyLiveSpot(yahooPrimaryFetch);
+    expect(primarySpot.usdInr).toBe(86.42);
+    expect(primarySpot.provider).toBe('gold-api.com+yahoo-fx');
+
+    // 2. query1 fails -> falls back to query2 reading latest valid intraday close
+    const yahooQuery2Fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('api.gold-api.com/price/XAU')) {
+        return new Response(JSON.stringify({ price: 4050, chp: 0.4 }), { status: 200 });
+      }
+      if (url.includes('api.gold-api.com/price/XAG')) {
+        return new Response(JSON.stringify({ price: 49, chp: 0.6 }), { status: 200 });
+      }
+      if (url.includes('query1.finance.yahoo.com')) {
+        return new Response('upstream error', { status: 503 });
+      }
+      if (url.includes('query2.finance.yahoo.com/v8/finance/chart/INR%3DX')) {
+        return new Response(
+          JSON.stringify({
+            chart: {
+              result: [
+                {
+                  indicators: { quote: [{ close: [86.1, 86.35, null] }] },
+                },
+              ],
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('not found', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const query2Spot = await fetchZeroKeyLiveSpot(yahooQuery2Fetch);
+    expect(query2Spot.usdInr).toBe(86.35);
+    expect(query2Spot.provider).toBe('gold-api.com+yahoo-fx');
+
+    // 3. Both Yahoo hosts fail -> falls back to frankfurter.dev
+    const frankfurterFallbackFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('api.gold-api.com/price/XAU')) {
+        return new Response(JSON.stringify({ price: 4050, chp: 0.4 }), { status: 200 });
+      }
+      if (url.includes('api.gold-api.com/price/XAG')) {
+        return new Response(JSON.stringify({ price: 49, chp: 0.6 }), { status: 200 });
+      }
+      if (url.includes('finance.yahoo.com')) {
+        return new Response('down', { status: 500 });
+      }
+      if (url.includes('api.frankfurter.dev')) {
+        return new Response(JSON.stringify({ rates: { INR: 85.95 } }), { status: 200 });
+      }
+      return new Response('not found', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const frankfurterSpot = await fetchZeroKeyLiveSpot(frankfurterFallbackFetch);
+    expect(frankfurterSpot.usdInr).toBe(85.95);
+    expect(frankfurterSpot.provider).toBe('gold-api.com+frankfurter.dev');
   });
 });

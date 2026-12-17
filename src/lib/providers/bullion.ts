@@ -16,7 +16,7 @@ import {
 } from '@/lib/pricing/units';
 import type { BullionRatesSnapshot, CityRateRow, SourceMode } from '@/lib/types';
 
-export const BULLION_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+export const BULLION_CACHE_TTL_MS = 60 * 1000; // 60 seconds
 const NATIONAL_CACHE_KEY = 'national_spot_v1';
 
 export interface SpotQuotePayload {
@@ -188,10 +188,97 @@ async function fetchJsonWithTimeout<T>(
   }
 }
 
+interface YahooFxChartResponse {
+  chart?: {
+    result?: Array<{
+      meta?: {
+        regularMarketPrice?: number;
+      };
+      indicators?: {
+        quote?: Array<{
+          close?: Array<number | null>;
+        }>;
+      };
+    }>;
+  };
+}
+
+interface FxFetchResult {
+  usdInr: number;
+  fxProvider: 'yahoo-fx' | 'frankfurter.dev' | 'open.er-api.com';
+}
+
+async function fetchYahooIntradayUsdInr(fetchImpl: typeof fetch): Promise<number> {
+  const path = '/v8/finance/chart/INR%3DX?range=1d&interval=5m';
+  const hosts = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
+  let lastError: unknown = new Error('Yahoo intraday FX failed');
+
+  for (const host of hosts) {
+    try {
+      const data = await fetchJsonWithTimeout<YahooFxChartResponse>(
+        `${host}${path}`,
+        fetchImpl,
+        { headers: { 'User-Agent': 'SwarnaDar/1.0' } },
+        6000
+      );
+      const result = data?.chart?.result?.[0];
+      const metaPrice = Number(result?.meta?.regularMarketPrice);
+      if (Number.isFinite(metaPrice) && metaPrice > 0) {
+        return metaPrice;
+      }
+
+      const closes = result?.indicators?.quote?.[0]?.close ?? [];
+      for (let i = closes.length - 1; i >= 0; i--) {
+        const val = closes[i];
+        if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+          return val;
+        }
+      }
+      lastError = new Error('No valid USD/INR price in Yahoo FX response');
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  throw lastError;
+}
+
+async function fetchLiveUsdInr(fetchImpl: typeof fetch): Promise<FxFetchResult> {
+  try {
+    const usdInr = await fetchYahooIntradayUsdInr(fetchImpl);
+    return { usdInr, fxProvider: 'yahoo-fx' };
+  } catch {
+    // Fall back to daily Frankfurter reference rate if Yahoo intraday FX is unavailable
+  }
+
+  try {
+    const frankfurter = await fetchJsonWithTimeout<{ rates?: { INR?: number } }>(
+      'https://api.frankfurter.dev/v1/latest?base=USD&symbols=INR',
+      fetchImpl
+    );
+    const rate = Number(frankfurter?.rates?.INR);
+    if (Number.isFinite(rate) && rate > 0) {
+      return { usdInr: rate, fxProvider: 'frankfurter.dev' };
+    }
+  } catch {
+    // Fall through to open.er-api.com
+  }
+
+  const openEr = await fetchJsonWithTimeout<{ rates?: { INR?: number } }>(
+    'https://open.er-api.com/v6/latest/USD',
+    fetchImpl
+  );
+  const openRate = Number(openEr?.rates?.INR);
+  if (!Number.isFinite(openRate) || openRate <= 0) {
+    throw new Error('Invalid USD/INR rate from FX provider');
+  }
+  return { usdInr: openRate, fxProvider: 'open.er-api.com' };
+}
+
 export async function fetchZeroKeyLiveSpot(
   fetchImpl: typeof fetch = fetch
 ): Promise<SpotQuotePayload> {
-  const [xauRes, xagRes, fxRes] = await Promise.all([
+  const [xauRes, xagRes, fxResult] = await Promise.all([
     fetchJsonWithTimeout<{ price?: number; chp?: number }>(
       'https://api.gold-api.com/price/XAU',
       fetchImpl
@@ -200,20 +287,12 @@ export async function fetchZeroKeyLiveSpot(
       'https://api.gold-api.com/price/XAG',
       fetchImpl
     ),
-    fetchJsonWithTimeout<{ rates?: { INR?: number } }>(
-      'https://api.frankfurter.dev/v1/latest?base=USD&symbols=INR',
-      fetchImpl
-    ).catch(() =>
-      fetchJsonWithTimeout<{ rates?: { INR?: number } }>(
-        'https://open.er-api.com/v6/latest/USD',
-        fetchImpl
-      )
-    ),
+    fetchLiveUsdInr(fetchImpl),
   ]);
 
   const xauUsdPerOz = Number(xauRes?.price);
   const xagUsdPerOz = Number(xagRes?.price);
-  const usdInr = Number(fxRes?.rates?.INR);
+  const usdInr = fxResult.usdInr;
 
   if (!Number.isFinite(xauUsdPerOz) || xauUsdPerOz <= 0) {
     throw new Error('Invalid XAU spot price from gold-api.com');
@@ -232,7 +311,7 @@ export async function fetchZeroKeyLiveSpot(
     change24hGoldPct: Number.isFinite(Number(xauRes?.chp)) ? round2(Number(xauRes.chp)) : 0.34,
     change24hSilverPct: Number.isFinite(Number(xagRes?.chp)) ? round2(Number(xagRes.chp)) : 0.52,
     sourceMode: 'derived_spot',
-    provider: 'gold-api.com+frankfurter.dev',
+    provider: `gold-api.com+${fxResult.fxProvider}`,
   };
 }
 

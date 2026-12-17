@@ -9,6 +9,7 @@ import {
   Calculator,
   Coins,
   MapPin,
+  RefreshCw,
   ShieldCheck,
   TrendingDown,
   TrendingUp,
@@ -23,7 +24,7 @@ import { convertPerGramToUnit, formatINR } from '@/lib/pricing/units';
 export default function HomePage() {
   const t = useTranslations();
   const locale = useLocale();
-  const { snapshot, loading, citySlug, unit } = useBullion();
+  const { snapshot, loading, refreshing, refreshRates, citySlug, unit } = useBullion();
 
   const cityName = snapshot
     ? locale === 'hi'
@@ -44,6 +45,7 @@ export default function HomePage() {
     ? new Date(snapshot.fetchedAt).toLocaleTimeString(locale === 'hi' ? 'hi-IN' : 'en-IN', {
         hour: '2-digit',
         minute: '2-digit',
+        second: '2-digit',
       })
     : '—';
 
@@ -91,13 +93,29 @@ export default function HomePage() {
             <h1 className="font-display text-2xl sm:text-4xl font-bold text-maroon-950 tracking-tight">
               {cityName} — {t('app.tagline')}
             </h1>
-            <p className="text-xs sm:text-sm text-maroon-700 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="text-xs sm:text-sm text-maroon-700 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
               <span>{sourceLabel}</span>
-              <span className="text-gold-600">•</span>
-              <span className="font-mono text-xs">
+              <span className="text-gold-600" aria-hidden="true">•</span>
+              <span className="font-mono text-xs tabular-inr">
                 {t('hero.updatedAt')}: {updatedTime}
               </span>
-            </p>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-700/10 border border-emerald-700/25 text-[11px] font-semibold text-emerald-700">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-700 animate-pulse" />
+                {t('hero.autoRefresh')}
+              </span>
+              <button
+                type="button"
+                onClick={() => void refreshRates(citySlug, true)}
+                disabled={refreshing || loading}
+                aria-label={t('hero.refresh')}
+                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1 rounded-lg bg-ivory-50 hover:bg-gold-100 border border-gold-300 text-xs font-semibold text-maroon-900 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-maroon-900 ${refreshing ? 'animate-spin' : ''}`}
+                />
+                <span>{t('hero.refresh')}</span>
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">

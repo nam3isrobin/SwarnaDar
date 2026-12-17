@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import {
   AreaSeries,
@@ -8,12 +8,14 @@ import {
   createChart,
   createSeriesMarkers,
   type IChartApi,
+  type ISeriesApi,
   type SeriesMarker,
   type Time,
 } from 'lightweight-charts';
 import { useBullion } from '@/components/BullionContext';
 import { formatINR } from '@/lib/pricing/units';
 import type {
+  BullionRatesSnapshot,
   HistoricalPoint,
   HistoricalRange,
   HistoryResponse,
@@ -38,14 +40,40 @@ interface TooltipState {
   event?: MarketEventMarker;
 }
 
+function buildTodaySpotPoint(
+  snap: BullionRatesSnapshot,
+  metal: MetalType,
+  lastExistingTime?: string
+): HistoricalPoint {
+  const todayIso = new Date(snap.fetchedAt || Date.now()).toISOString().slice(0, 10);
+  // Guard against minor client/server clock skew so lightweight-charts never receives time < lastBarTime.
+  const targetTime = lastExistingTime && lastExistingTime > todayIso ? lastExistingTime : todayIso;
+  return {
+    time: targetTime,
+    value: metal === 'XAU' ? snap.gold.per10g24k : snap.silver.perKg999,
+    usdPerOz: metal === 'XAU' ? snap.spot.xauUsdPerOz : snap.spot.xagUsdPerOz,
+    usdInr: snap.spot.usdInr,
+    dutyPct: snap.spot.dutyPct,
+  };
+}
+
 export function BullionChart({ initialMetal = 'XAU', citySlug }: BullionChartProps) {
   const t = useTranslations('chart');
   const locale = useLocale();
-  const { citySlug: contextCitySlug } = useBullion();
+  const { citySlug: contextCitySlug, snapshot } = useBullion();
   const activeCitySlug = citySlug ?? contextCitySlug;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const seriesRef = useRef<ISeriesApi<'Area'> | null>(null);
+  const pointMapRef = useRef<Map<string, HistoricalPoint>>(new Map());
+  const latestPointRef = useRef<HistoricalPoint | null>(null);
+  const eventByPointTimeRef = useRef<Map<string, MarketEventMarker>>(new Map());
+  const snapshotRef = useRef<BullionRatesSnapshot | null>(snapshot);
+
+  useEffect(() => {
+    snapshotRef.current = snapshot;
+  }, [snapshot]);
 
   const [metal, setMetal] = useState<MetalType>(initialMetal);
   const [range, setRange] = useState<HistoricalRange>('1Y');
@@ -63,7 +91,7 @@ export function BullionChart({ initialMetal = 'XAU', citySlug }: BullionChartPro
   const [isMobile, setIsMobile] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 640 : false
   );
-  const [tooltip, setTooltip] = useState<TooltipState | null>(null);
+  const [hoveredTooltip, setHoveredTooltip] = useState<TooltipState | null>(null);
 
   const loading = fetchState.key !== requestKey;
   const data = fetchState.key === requestKey ? fetchState.data : null;
@@ -173,10 +201,28 @@ export function BullionChart({ initialMetal = 'XAU', citySlug }: BullionChartPro
     });
 
     const sortedPoints = [...data.points].sort((a, b) => a.time.localeCompare(b.time));
+    const currentSnap = snapshotRef.current;
+    if (currentSnap && currentSnap.city.slug === activeCitySlug) {
+      const todayPt = buildTodaySpotPoint(
+        currentSnap,
+        metal,
+        sortedPoints[sortedPoints.length - 1]?.time
+      );
+      const existingIdx = sortedPoints.findIndex((pt) => pt.time === todayPt.time);
+      if (existingIdx >= 0) {
+        sortedPoints[existingIdx] = todayPt;
+      } else {
+        sortedPoints.push(todayPt);
+      }
+    }
+
     const pointMap = new Map<string, HistoricalPoint>();
     for (const pt of sortedPoints) {
       pointMap.set(pt.time, pt);
     }
+
+    seriesRef.current = series;
+    pointMapRef.current = pointMap;
 
     series.setData(
       sortedPoints.map((pt) => ({
@@ -213,40 +259,26 @@ export function BullionChart({ initialMetal = 'XAU', citySlug }: BullionChartPro
       createSeriesMarkers(series, markers);
     }
 
-    chart.timeScale().fitContent();
+    eventByPointTimeRef.current = eventByPointTime;
+    latestPointRef.current = sortedPoints[sortedPoints.length - 1];
 
-    const latest = sortedPoints[sortedPoints.length - 1];
-    setTooltip({
-      time: latest.time,
-      value: latest.value,
-      usdPerOz: latest.usdPerOz,
-      usdInr: latest.usdInr,
-      dutyPct: latest.dutyPct,
-      event: eventByPointTime.get(latest.time),
-    });
+    chart.timeScale().fitContent();
 
     chart.subscribeCrosshairMove((param) => {
       if (!param.time) {
-        setTooltip({
-          time: latest.time,
-          value: latest.value,
-          usdPerOz: latest.usdPerOz,
-          usdInr: latest.usdInr,
-          dutyPct: latest.dutyPct,
-          event: eventByPointTime.get(latest.time),
-        });
+        setHoveredTooltip(null);
         return;
       }
       const key = String(param.time);
-      const pt = pointMap.get(key);
+      const pt = pointMapRef.current.get(key);
       if (pt) {
-        setTooltip({
+        setHoveredTooltip({
           time: pt.time,
           value: pt.value,
           usdPerOz: pt.usdPerOz,
           usdInr: pt.usdInr,
           dutyPct: pt.dutyPct,
-          event: eventByPointTime.get(pt.time),
+          event: eventByPointTimeRef.current.get(pt.time),
         });
       }
     });
@@ -254,8 +286,51 @@ export function BullionChart({ initialMetal = 'XAU', citySlug }: BullionChartPro
     return () => {
       chart.remove();
       chartRef.current = null;
+      seriesRef.current = null;
+      pointMapRef.current = new Map();
+      latestPointRef.current = null;
+      eventByPointTimeRef.current = new Map();
     };
-  }, [data, metal, locale, isMobile]);
+  }, [data, metal, locale, isMobile, activeCitySlug]);
+
+  // Apply 60s live snapshot updates directly onto the mounted chart series without re-fetching /api/history.
+  useEffect(() => {
+    if (!snapshot || snapshot.city.slug !== activeCitySlug) return;
+    const series = seriesRef.current;
+    if (!series || !data || data.points.length === 0) return;
+
+    const todayPt = buildTodaySpotPoint(snapshot, metal, latestPointRef.current?.time);
+    pointMapRef.current.set(todayPt.time, todayPt);
+    latestPointRef.current = todayPt;
+    series.update({
+      time: todayPt.time as Time,
+      value: todayPt.value,
+    });
+  }, [snapshot, activeCitySlug, metal, data]);
+
+  const defaultTooltip = useMemo<TooltipState | null>(() => {
+    if (!data || data.points.length === 0) return null;
+    const sorted = [...data.points].sort((a, b) => a.time.localeCompare(b.time));
+    let latest = sorted[sorted.length - 1];
+    if (snapshot && snapshot.city.slug === activeCitySlug) {
+      latest = buildTodaySpotPoint(snapshot, metal, latest.time);
+    }
+    const matchedEvent = data.events.find((ev) => {
+      if (ev.eventDate < sorted[0].time || ev.eventDate > latest.time) return false;
+      const snapped = sorted.find((p) => p.time >= ev.eventDate) ?? latest;
+      return snapped.time === latest.time;
+    });
+    return {
+      time: latest.time,
+      value: latest.value,
+      usdPerOz: latest.usdPerOz,
+      usdInr: latest.usdInr,
+      dutyPct: latest.dutyPct,
+      event: matchedEvent,
+    };
+  }, [data, snapshot, activeCitySlug, metal]);
+
+  const tooltip = hoveredTooltip ?? defaultTooltip;
 
   return (
     <section className="bg-ivory-50 border border-gold-300/70 rounded-2xl p-5 sm:p-6 shadow-sm">

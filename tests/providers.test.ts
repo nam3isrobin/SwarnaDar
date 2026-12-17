@@ -107,4 +107,22 @@ describe('Bullion & history providers', () => {
       expect(history.points[i].time >= history.points[i - 1].time).toBe(true);
     }
   });
+
+  it('gracefully falls back to live/seed data when database is unreachable', async () => {
+    process.env.DATABASE_URL = 'file:/nonexistent-readonly-dir/forbidden/db.sqlite';
+    resetDbSingletonForTests();
+
+    const failingFetch = vi.fn(async () => {
+      throw new Error('Offline');
+    }) as unknown as typeof fetch;
+
+    const rates = await getBullionRates('mumbai', { fetchImpl: failingFetch });
+    expect(rates.gold.per10g24k).toBeGreaterThan(100000);
+    expect(rates.silver.perKg999).toBeGreaterThan(100000);
+
+    const history = await getHistoricalRates('XAU', '1Y', { fetchImpl: failingFetch });
+    expect(history.points.length).toBeGreaterThan(10);
+    expect(history.events.length).toBeGreaterThan(0);
+    expect(history.source).toBe('seed');
+  });
 });

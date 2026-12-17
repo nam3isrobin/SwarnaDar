@@ -375,26 +375,33 @@ export async function getBullionRates(
   citySlug: string = 'mumbai',
   options?: { forceRefresh?: boolean; fetchImpl?: typeof fetch }
 ): Promise<BullionRatesSnapshot> {
-  const db = await ensureDbReady();
   const now = Date.now();
   const fetchImpl = options?.fetchImpl ?? fetch;
   const normalizedCity = getCityBySlug(citySlug).slug;
 
-  const existing = await db
-    .select()
-    .from(rateSnapshots)
-    .where(eq(rateSnapshots.cacheKey, NATIONAL_CACHE_KEY))
-    .limit(1);
+  let db: Awaited<ReturnType<typeof ensureDbReady>> | null = null;
+  let cachedRow: typeof rateSnapshots.$inferSelect | undefined;
 
-  const cachedRow = existing[0];
-  if (cachedRow && !options?.forceRefresh && cachedRow.expiresAt > now) {
-    const spot = JSON.parse(cachedRow.payloadJson) as SpotQuotePayload;
-    return buildBullionSnapshotFromSpot({
-      spot,
-      citySlug: normalizedCity,
-      fetchedAt: cachedRow.fetchedAt,
-      expiresAt: cachedRow.expiresAt,
-    });
+  try {
+    db = await ensureDbReady();
+    const existing = await db
+      .select()
+      .from(rateSnapshots)
+      .where(eq(rateSnapshots.cacheKey, NATIONAL_CACHE_KEY))
+      .limit(1);
+
+    cachedRow = existing[0];
+    if (cachedRow && !options?.forceRefresh && cachedRow.expiresAt > now) {
+      const spot = JSON.parse(cachedRow.payloadJson) as SpotQuotePayload;
+      return buildBullionSnapshotFromSpot({
+        spot,
+        citySlug: normalizedCity,
+        fetchedAt: cachedRow.fetchedAt,
+        expiresAt: cachedRow.expiresAt,
+      });
+    }
+  } catch (err) {
+    console.warn('Bullion DB cache read failed, continuing with live providers:', err);
   }
 
   let freshSpot: SpotQuotePayload | null = null;
@@ -415,24 +422,30 @@ export async function getBullionRates(
 
   if (freshSpot) {
     const expiresAt = now + BULLION_CACHE_TTL_MS;
-    await db
-      .insert(rateSnapshots)
-      .values({
-        cacheKey: NATIONAL_CACHE_KEY,
-        provider: freshSpot.provider,
-        payloadJson: JSON.stringify(freshSpot),
-        fetchedAt: now,
-        expiresAt,
-      })
-      .onConflictDoUpdate({
-        target: rateSnapshots.cacheKey,
-        set: {
-          provider: freshSpot.provider,
-          payloadJson: JSON.stringify(freshSpot),
-          fetchedAt: now,
-          expiresAt,
-        },
-      });
+    if (db) {
+      try {
+        await db
+          .insert(rateSnapshots)
+          .values({
+            cacheKey: NATIONAL_CACHE_KEY,
+            provider: freshSpot.provider,
+            payloadJson: JSON.stringify(freshSpot),
+            fetchedAt: now,
+            expiresAt,
+          })
+          .onConflictDoUpdate({
+            target: rateSnapshots.cacheKey,
+            set: {
+              provider: freshSpot.provider,
+              payloadJson: JSON.stringify(freshSpot),
+              fetchedAt: now,
+              expiresAt,
+            },
+          });
+      } catch (err) {
+        console.warn('Bullion DB cache write failed:', err);
+      }
+    }
 
     return buildBullionSnapshotFromSpot({
       spot: freshSpot,

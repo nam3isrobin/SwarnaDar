@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gte } from 'drizzle-orm';
 import { ensureDbReady } from '@/db';
 import { historicalRates, marketEvents, rateSnapshots } from '@/db/schema';
+import { buildDeterministicSeedHistory, SEED_MARKET_EVENTS } from '@/db/seed';
 import { DEFAULT_BULLION_PREMIUM_PCT, getIndiaCustomsDutyRate } from '@/lib/pricing/constants';
 import { calculateIndianLandedPerGram } from '@/lib/pricing/units';
 import type {
@@ -170,101 +171,37 @@ async function fetchYahooAndFxHistory(
   }
 }
 
-export async function getHistoricalRates(
-  metal: MetalType = 'XAU',
-  range: HistoricalRange = '1Y',
-  options?: { forceRefresh?: boolean; fetchImpl?: typeof fetch }
-): Promise<HistoryResponse> {
-  const db = await ensureDbReady();
-  const now = Date.now();
-  const cacheKey = `history_sync_${metal}`;
-  const fetchImpl = options?.fetchImpl ?? fetch;
-
-  let source: 'live' | 'cache' | 'seed' = 'cache';
-
-  const syncRows = await db
-    .select()
-    .from(rateSnapshots)
-    .where(eq(rateSnapshots.cacheKey, cacheKey))
-    .limit(1);
-
-  const isFresh = syncRows[0] && syncRows[0].expiresAt > now && !options?.forceRefresh;
-
-  if (!isFresh) {
-    try {
-      const livePoints = await fetchYahooAndFxHistory(metal, fetchImpl);
-      if (livePoints.length > 0) {
-        source = 'live';
-        for (const pt of livePoints) {
-          await db
-            .insert(historicalRates)
-            .values({
-              date: pt.date,
-              metal,
-              usdPerOz: pt.usdPerOz,
-              usdInr: pt.usdInr,
-              dutyPct: pt.dutyPct,
-              inrPer10g24k: pt.inrPer10g24k,
-              inrPerKgSilver: pt.inrPerKgSilver,
-              updatedAt: now,
-            })
-            .onConflictDoUpdate({
-              target: [historicalRates.metal, historicalRates.date],
-              set: {
-                usdPerOz: pt.usdPerOz,
-                usdInr: pt.usdInr,
-                dutyPct: pt.dutyPct,
-                inrPer10g24k: pt.inrPer10g24k,
-                inrPerKgSilver: pt.inrPerKgSilver,
-                updatedAt: now,
-              },
-            });
-        }
-
-        await db
-          .insert(rateSnapshots)
-          .values({
-            cacheKey,
-            provider: 'yahoo+frankfurter',
-            payloadJson: JSON.stringify({ count: livePoints.length }),
-            fetchedAt: now,
-            expiresAt: now + HISTORY_CACHE_TTL_MS,
-          })
-          .onConflictDoUpdate({
-            target: rateSnapshots.cacheKey,
-            set: {
-              provider: 'yahoo+frankfurter',
-              payloadJson: JSON.stringify({ count: livePoints.length }),
-              fetchedAt: now,
-              expiresAt: now + HISTORY_CACHE_TTL_MS,
-            },
-          });
-      }
-    } catch {
-      source = syncRows[0] ? 'cache' : 'seed';
-    }
-  }
-
+function buildHistoryFallback(
+  metal: MetalType,
+  range: HistoricalRange,
+  livePoints: Array<{
+    date: string;
+    usdPerOz: number;
+    usdInr: number;
+    dutyPct: number;
+    inrPer10g24k: number;
+    inrPerKgSilver: number;
+  }> | null
+): HistoryResponse {
   const cutoffDate = getRangeCutoffDate(range);
-  let rows = await db
-    .select()
-    .from(historicalRates)
-    .where(and(eq(historicalRates.metal, metal), gte(historicalRates.date, cutoffDate)))
-    .orderBy(asc(historicalRates.date));
+  const source: 'live' | 'seed' = livePoints && livePoints.length > 0 ? 'live' : 'seed';
+  const baseRows =
+    livePoints && livePoints.length > 0
+      ? livePoints
+      : buildDeterministicSeedHistory().filter((r) => r.metal === metal);
 
-  // For short ranges (1W / 1M), if weekly DB points have fewer than 4 points,
-  // pull the most recent 8 points so the chart always has a smooth line.
-  if (rows.length < 4) {
-    const recentDesc = await db
-      .select()
-      .from(historicalRates)
-      .where(eq(historicalRates.metal, metal))
-      .orderBy(desc(historicalRates.date))
-      .limit(8);
-    rows = recentDesc.reverse();
+  let filtered = baseRows
+    .filter((r) => r.date >= cutoffDate)
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  if (filtered.length < 4) {
+    filtered = baseRows
+      .slice()
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(-8);
   }
 
-  const points: HistoricalPoint[] = rows.map((r) => ({
+  const points: HistoricalPoint[] = filtered.map((r) => ({
     time: r.date,
     value: metal === 'XAU' ? r.inrPer10g24k : r.inrPerKgSilver,
     usdPerOz: r.usdPerOz,
@@ -273,22 +210,20 @@ export async function getHistoricalRates(
   }));
 
   const minDate = points[0]?.time ?? cutoffDate;
-  const eventRows = await db
-    .select()
-    .from(marketEvents)
-    .where(gte(marketEvents.eventDate, minDate))
-    .orderBy(asc(marketEvents.eventDate));
-
-  const events: MarketEventMarker[] = eventRows.map((ev) => ({
-    id: ev.id,
-    eventDate: ev.eventDate,
-    slug: ev.slug,
-    titleEn: ev.titleEn,
-    titleHi: ev.titleHi,
-    category: ev.category === 'policy' ? 'policy' : 'festival',
-    impactNoteEn: ev.impactNoteEn,
-    impactNoteHi: ev.impactNoteHi,
-  }));
+  const events: MarketEventMarker[] = SEED_MARKET_EVENTS.filter(
+    (ev) => ev.eventDate >= minDate
+  )
+    .sort((a, b) => a.eventDate.localeCompare(b.eventDate))
+    .map((ev, idx) => ({
+      id: idx + 1,
+      eventDate: ev.eventDate,
+      slug: ev.slug,
+      titleEn: ev.titleEn,
+      titleHi: ev.titleHi,
+      category: ev.category === 'policy' ? 'policy' : 'festival',
+      impactNoteEn: ev.impactNoteEn,
+      impactNoteHi: ev.impactNoteHi,
+    }));
 
   return {
     metal,
@@ -298,4 +233,152 @@ export async function getHistoricalRates(
     events,
     source,
   };
+}
+
+export async function getHistoricalRates(
+  metal: MetalType = 'XAU',
+  range: HistoricalRange = '1Y',
+  options?: { forceRefresh?: boolean; fetchImpl?: typeof fetch }
+): Promise<HistoryResponse> {
+  const now = Date.now();
+  const cacheKey = `history_sync_${metal}`;
+  const fetchImpl = options?.fetchImpl ?? fetch;
+
+  let source: 'live' | 'cache' | 'seed' = 'cache';
+
+  try {
+    const db = await ensureDbReady();
+
+    const syncRows = await db
+      .select()
+      .from(rateSnapshots)
+      .where(eq(rateSnapshots.cacheKey, cacheKey))
+      .limit(1);
+
+    const isFresh = syncRows[0] && syncRows[0].expiresAt > now && !options?.forceRefresh;
+
+    if (!isFresh) {
+      try {
+        const livePoints = await fetchYahooAndFxHistory(metal, fetchImpl);
+        if (livePoints.length > 0) {
+          source = 'live';
+          // Batch upserts in chunks to avoid hundreds of sequential HTTP round-trips on Turso
+          const batchSize = 50;
+          for (let i = 0; i < livePoints.length; i += batchSize) {
+            const chunk = livePoints.slice(i, i + batchSize);
+            const stmts = chunk.map((pt) =>
+              db
+                .insert(historicalRates)
+                .values({
+                  date: pt.date,
+                  metal,
+                  usdPerOz: pt.usdPerOz,
+                  usdInr: pt.usdInr,
+                  dutyPct: pt.dutyPct,
+                  inrPer10g24k: pt.inrPer10g24k,
+                  inrPerKgSilver: pt.inrPerKgSilver,
+                  updatedAt: now,
+                })
+                .onConflictDoUpdate({
+                  target: [historicalRates.metal, historicalRates.date],
+                  set: {
+                    usdPerOz: pt.usdPerOz,
+                    usdInr: pt.usdInr,
+                    dutyPct: pt.dutyPct,
+                    inrPer10g24k: pt.inrPer10g24k,
+                    inrPerKgSilver: pt.inrPerKgSilver,
+                    updatedAt: now,
+                  },
+                })
+            );
+            await db.batch(stmts as [typeof stmts[0], ...typeof stmts]);
+          }
+
+          await db
+            .insert(rateSnapshots)
+            .values({
+              cacheKey,
+              provider: 'yahoo+frankfurter',
+              payloadJson: JSON.stringify({ count: livePoints.length }),
+              fetchedAt: now,
+              expiresAt: now + HISTORY_CACHE_TTL_MS,
+            })
+            .onConflictDoUpdate({
+              target: rateSnapshots.cacheKey,
+              set: {
+                provider: 'yahoo+frankfurter',
+                payloadJson: JSON.stringify({ count: livePoints.length }),
+                fetchedAt: now,
+                expiresAt: now + HISTORY_CACHE_TTL_MS,
+              },
+            });
+        }
+      } catch {
+        source = syncRows[0] ? 'cache' : 'seed';
+      }
+    }
+
+    const cutoffDate = getRangeCutoffDate(range);
+    let rows = await db
+      .select()
+      .from(historicalRates)
+      .where(and(eq(historicalRates.metal, metal), gte(historicalRates.date, cutoffDate)))
+      .orderBy(asc(historicalRates.date));
+
+    // For short ranges (1W / 1M), if weekly DB points have fewer than 4 points,
+    // pull the most recent 8 points so the chart always has a smooth line.
+    if (rows.length < 4) {
+      const recentDesc = await db
+        .select()
+        .from(historicalRates)
+        .where(eq(historicalRates.metal, metal))
+        .orderBy(desc(historicalRates.date))
+        .limit(8);
+      rows = recentDesc.reverse();
+    }
+
+    const points: HistoricalPoint[] = rows.map((r) => ({
+      time: r.date,
+      value: metal === 'XAU' ? r.inrPer10g24k : r.inrPerKgSilver,
+      usdPerOz: r.usdPerOz,
+      usdInr: r.usdInr,
+      dutyPct: r.dutyPct,
+    }));
+
+    const minDate = points[0]?.time ?? cutoffDate;
+    const eventRows = await db
+      .select()
+      .from(marketEvents)
+      .where(gte(marketEvents.eventDate, minDate))
+      .orderBy(asc(marketEvents.eventDate));
+
+    const events: MarketEventMarker[] = eventRows.map((ev) => ({
+      id: ev.id,
+      eventDate: ev.eventDate,
+      slug: ev.slug,
+      titleEn: ev.titleEn,
+      titleHi: ev.titleHi,
+      category: ev.category === 'policy' ? 'policy' : 'festival',
+      impactNoteEn: ev.impactNoteEn,
+      impactNoteHi: ev.impactNoteHi,
+    }));
+
+    return {
+      metal,
+      range,
+      unitLabel: metal === 'XAU' ? '₹ / 10g (24K)' : '₹ / 1kg (999)',
+      points,
+      events,
+      source,
+    };
+  } catch (err) {
+    console.warn('Historical DB query failed, falling back to live/seed:', err);
+    let livePoints: Awaited<ReturnType<typeof fetchYahooAndFxHistory>> | null = null;
+    try {
+      livePoints = await fetchYahooAndFxHistory(metal, fetchImpl);
+    } catch {
+      livePoints = null;
+    }
+    return buildHistoryFallback(metal, range, livePoints);
+  }
 }

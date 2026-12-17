@@ -75,7 +75,16 @@ const globalForDb = globalThis as unknown as {
 };
 
 function getDatabaseUrl(): string {
-  return process.env.DATABASE_URL || 'file:./data/swarnadar.db';
+  const configured = (process.env.DATABASE_URL || process.env.TURSO_DATABASE_URL || '').trim();
+  if (configured) return configured;
+  // Vercel serverless filesystem (/var/task) is read-only; /tmp is writable for ephemeral SQLite fallback.
+  if (process.env.VERCEL) return 'file:/tmp/swarnadar.db';
+  return 'file:./data/swarnadar.db';
+}
+
+function getDatabaseAuthToken(): string | undefined {
+  const token = (process.env.DATABASE_AUTH_TOKEN || process.env.TURSO_AUTH_TOKEN || '').trim();
+  return token || undefined;
 }
 
 export function getDb(): LibSQLDatabase<typeof schema> {
@@ -84,7 +93,7 @@ export function getDb(): LibSQLDatabase<typeof schema> {
     ensureLocalDataDir(url);
     const client = createClient({
       url,
-      authToken: process.env.DATABASE_AUTH_TOKEN,
+      authToken: getDatabaseAuthToken(),
     });
     globalForDb.__swarnadarClient = client;
     globalForDb.__swarnadarDb = drizzle(client, { schema });
